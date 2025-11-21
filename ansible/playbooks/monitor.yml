@@ -1,0 +1,135 @@
+- name: Configurar servidor de monitoreo
+  hosts: monitor
+  become: true
+  tasks:
+    - name: Actualizar repos
+      apt:
+        update_cache: yes
+
+    - name: Instalar dependencias
+      apt:
+        name:
+          - wget
+          - tar
+          - apt-transport-https
+          - software-properties-common
+        state: present
+
+    # --- Node Exporter ---
+    - name: Descargar Node Exporter
+      get_url:
+        url: "https://github.com/prometheus/node_exporter/releases/download/v1.6.1/node_exporter-1.6.1.linux-amd64.tar.gz"
+        dest: /tmp/node_exporter.tar.gz
+
+    - name: Extraer Node Exporter
+      unarchive:
+        src: /tmp/node_exporter.tar.gz
+        dest: /usr/local/bin
+        remote_src: yes
+
+    - name: Copiar Node Exporter
+      copy:
+        src: /usr/local/bin/node_exporter-1.6.1.linux-amd64/node_exporter
+        dest: /usr/local/bin/node_exporter
+        mode: '0755'
+        remote_src: yes
+
+    - name: Crear servicio systemd de Node Exporter
+      copy:
+        dest: /etc/systemd/system/node_exporter.service
+        content: |
+          [Unit]
+          Description=Node Exporter
+          After=network.target
+
+          [Service]
+          ExecStart=/usr/local/bin/node_exporter
+          Restart=always
+
+          [Install]
+          WantedBy=multi-user.target
+
+    - name: Iniciar Node Exporter
+      systemd:
+        name: node_exporter
+        enabled: yes
+        state: started
+
+
+    # ---- Prometheus ----
+    - name: Descargar Prometheus
+      get_url:
+        url: "https://github.com/prometheus/prometheus/releases/download/v2.45.0/prometheus-2.45.0.linux-amd64.tar.gz"
+        dest: /tmp/prometheus.tar.gz
+
+    - name: Extraer Prometheus
+      unarchive:
+        src: /tmp/prometheus.tar.gz
+        dest: /usr/local/bin
+        remote_src: yes
+
+    - name: Copiar binario Prometheus
+      copy:
+        src: /usr/local/bin/prometheus-2.45.0.linux-amd64/prometheus
+        dest: /usr/local/bin/prometheus
+        mode: '0755'
+        remote_src: yes
+
+    - name: Crear configuración de Prometheus
+      copy:
+        dest: /etc/prometheus.yml
+        content: |
+          global:
+            scrape_interval: 15s
+
+          scrape_configs:
+            - job_name: 'node_exporter'
+              static_configs:
+                - targets: ['192.168.100.3:9100', '192.168.100.4:9100']
+
+    - name: Crear servicio Prometheus
+      copy:
+        dest: /etc/systemd/system/prometheus.service
+        content: |
+          [Unit]
+          Description=Prometheus
+          After=network.target
+
+          [Service]
+          ExecStart=/usr/local/bin/prometheus --config.file=/etc/prometheus.yml
+          Restart=always
+
+          [Install]
+          WantedBy=multi-user.target
+
+    - name: Habilitar y arrancar Prometheus
+      systemd:
+        name: prometheus
+        enabled: yes
+        state: started
+
+
+    # ---- Grafana ----
+    - name: Agregar clave GPG de Grafana
+      apt_key:
+        url: https://packages.grafana.com/gpg.key
+        state: present
+
+    - name: Agregar repositorio de Grafana
+      apt_repository:
+        repo: "deb https://packages.grafana.com/oss/deb stable main"
+        state: present
+
+    - name: Instalar Grafana
+      apt:
+        name: grafana
+        state: present
+        update_cache: yes
+
+    - name: Habilitar y arrancar Grafana
+      systemd:
+        name: grafana-server
+        enabled: yes
+        state: started
+
+
